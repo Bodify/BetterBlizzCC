@@ -91,5 +91,5 @@ end
 function addon:OnEnable()
     for _, fn in ipairs(CC.EnableCallbacks) do fn(self) end
     CC.RefreshLossOfControl()
-    CC.BuildBBGPanel()
+    CC.On("PLAYER_LOGIN", CC.BuildBBGPanel)
 end

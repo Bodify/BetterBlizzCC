@@ -1,5 +1,24 @@
-local addonName, addonTable = ...
+local _, addonTable = ...
 local BBG = addonTable.BBG
+
+local VERSION = 2
+
+local lib = BBGPopupLib
+if not lib then
+    lib = { consumers = {} }
+    BBGPopupLib = lib
+end
+lib.consumers[BBG] = lib.consumers[BBG] or {
+    title     = "BetterBlizzGUI",
+    showSound = SOUNDKIT.IG_MAINMENU_OPEN,
+    hideSound = SOUNDKIT.IG_MAINMENU_CLOSE,
+}
+if lib.version and lib.version >= VERSION then
+    lib.Embed(BBG)
+    return
+end
+if lib.HideEverything then lib.HideEverything() end
+lib.version = VERSION
 
 local CONTENT_X      = 2
 local PAD_X          = 22
@@ -9,14 +28,14 @@ local ELEMENT_GAP    = 12
 local ALERT_SIZE     = 26
 local ALERT_GAP      = 10
 local EDITBOX_HEIGHT = 22
-local BASE_LEVEL     = 200
-
-local branding = {
-    title     = "BetterBlizzGUI",
-    icon      = nil,
-    showSound = SOUNDKIT.IG_MAINMENU_OPEN,
-    hideSound = SOUNDKIT.IG_MAINMENU_CLOSE,
-}
+local BASE_LEVEL     = 1000
+local IS_RETAIL      = WOW_PROJECT_ID == WOW_PROJECT_MAINLINE
+local GLOW_FILE      = "Interface\\TutorialFrame\\UI-TutorialFrame-CalloutGlow"
+local GLOW_SIZE      = 14
+local GLOW_LEFT      = 2
+local GLOW_RIGHT     = 5
+local GLOW_TOP       = IS_RETAIL and 6 or 8
+local GLOW_BOTTOM    = IS_RETAIL and 6 or 7
 
 local pool  = {}
 local shown = {}
@@ -116,7 +135,7 @@ local function ButtonClicked(popup, btn)
     end
 end
 
-local function BrandingTitle()
+local function BrandingTitle(branding)
     local title = branding.title or ""
     local icon  = branding.icon
     if not icon then return title end
@@ -131,7 +150,7 @@ local function BrandingTitle()
 end
 
 local function ApplyBranding(popup)
-    popup.NineSlice.Text:SetText(BrandingTitle())
+    popup.NineSlice.Text:SetText(BrandingTitle(lib.consumers[popup.owner]))
 end
 
 local function PopupOnHide(popup)
@@ -139,10 +158,15 @@ local function PopupOnHide(popup)
     popup.config = nil
     popup.data   = nil
     popup.key    = nil
+    local branding = lib.consumers[popup.owner]
     popup.timeleft = nil
     popup.lockRemaining = nil
     popup:SetScript("OnUpdate", nil)
     popup.EditBox:ClearFocus()
+    if popup.content then
+        popup.content:Hide()
+        popup.content = nil
+    end
 
     for i = #shown, 1, -1 do
         if shown[i] == popup then
@@ -170,12 +194,6 @@ local function PopupOnKeyDown(popup, key)
             popup:Hide()
             handled = true
         end
-    elseif key == "ENTER" then
-        local btn = popup.buttons[1]
-        if btn and btn:IsShown() and btn:IsEnabled() then
-            ButtonClicked(popup, btn)
-            handled = true
-        end
     end
 
     popup:SetPropagateKeyboardInput(not handled)
@@ -196,23 +214,8 @@ local function EditBoxConfig(popup)
     return popup.config and popup.config.editBox
 end
 
-local function ApplyGlowTexture(glow)
-    local info = C_Texture.GetAtlasInfo("shop-card-small-frame-selected")
-    if not info then
-        glow:Hide()
-        return
-    end
-
-    local left, right  = info.leftTexCoord, info.rightTexCoord
-    local top,  bottom = info.topTexCoord,  info.bottomTexCoord
-
-    glow:SetTexture(info.file or info.filename)
-    glow:SetTexCoord(left, bottom, right, bottom, left, top, right, top)
-    glow:Show()
-end
-
 local function CreatePopupFrame(index)
-    local popup = CreateFrame("Frame", addonName .. "_BBGPopup" .. index, UIParent, "SettingsFrameTemplate")
+    local popup = CreateFrame("Frame", "BBGPopup" .. VERSION .. "_" .. index, UIParent, "SettingsFrameTemplate")
     popup:SetFrameStrata("FULLSCREEN_DIALOG")
     popup:SetFrameLevel(BASE_LEVEL)
     popup:EnableMouse(true)
@@ -222,16 +225,16 @@ local function CreatePopupFrame(index)
 
     popup.ClosePanelButton:SetScript("OnClick", function(self) self:GetParent():Hide() end)
 
-    local glowHolder = CreateFrame("Frame", nil, popup)
-    glowHolder:SetAllPoints(popup)
-    popup.GlowHolder = glowHolder
-
-    local glow = glowHolder:CreateTexture(nil, "BACKGROUND")
-    glow:SetPoint("TOPLEFT",     popup, "TOPLEFT",     -10.5,   9)
-    glow:SetPoint("BOTTOMRIGHT", popup, "BOTTOMRIGHT",  14.5, -10)
-    glow:SetDesaturated(true)
-    glow:SetVertexColor(0, 0.75, 1, 1)
-    ApplyGlowTexture(glow)
+    local glow = CreateFrame("Frame", nil, popup, "BackdropTemplate")
+    glow:SetPoint("TOPLEFT",     popup, "TOPLEFT",     -GLOW_LEFT,   GLOW_TOP)
+    glow:SetPoint("BOTTOMRIGHT", popup, "BOTTOMRIGHT",  GLOW_RIGHT, -GLOW_BOTTOM)
+    glow:SetBackdrop({ edgeFile = GLOW_FILE, edgeSize = GLOW_SIZE, tileEdge = true })
+    glow:SetBorderBlendMode("ADD")
+    for _, piece in ipairs({ glow:GetRegions() }) do
+        piece:SetDesaturated(true)
+    end
+    glow:SetBackdropBorderColor(0, 0.75, 1, 1)
+    popup.GlowHolder = glow
     popup.Glow = glow
 
     for _, key in ipairs({ "TopSection", "BottomLeft", "BottomRight", "BottomEdge" }) do
@@ -365,7 +368,16 @@ local function LayoutPopup(popup)
     local config = popup.config
     local alert  = config.alert and true or false
     local extra  = alert and (ALERT_SIZE + ALERT_GAP) or 0
-    local width  = config.width or 330
+    local rowWidth, count = 0, 0
+    for _, btn in ipairs(popup.buttons) do
+        if btn:IsShown() then
+            count = count + 1
+            rowWidth = rowWidth + btn:GetWidth() + (count > 1 and BTN_GAP or 0)
+        end
+    end
+
+    local width  = math.max(config.width or 330, math.ceil(rowWidth) + PAD_X * 2)
+    if popup.content then width = math.max(width, math.ceil(popup.content:GetWidth()) + PAD_X * 2) end
     local maxTextWidth = width - PAD_X * 2 - extra
 
     popup.Text:SetWidth(0)
@@ -379,14 +391,6 @@ local function LayoutPopup(popup)
 
     popup.Text:SetWidth(contentWidth)
     if popup.SubText:IsShown() then popup.SubText:SetWidth(contentWidth) end
-
-    local rowWidth, count = 0, 0
-    for _, btn in ipairs(popup.buttons) do
-        if btn:IsShown() then
-            count = count + 1
-            rowWidth = rowWidth + btn:GetWidth() + (count > 1 and BTN_GAP or 0)
-        end
-    end
 
     local y = -34
 
@@ -413,6 +417,13 @@ local function LayoutPopup(popup)
         popup.EditBox:ClearAllPoints()
         popup.EditBox:SetPoint("TOP", popup, "TOP", CONTENT_X, y)
         y = y - EDITBOX_HEIGHT
+    end
+
+    if popup.content then
+        y = y - ELEMENT_GAP
+        popup.content:ClearAllPoints()
+        popup.content:SetPoint("TOP", popup, "TOP", CONTENT_X, y)
+        y = y - popup.content:GetHeight()
     end
 
     if count > 0 then
@@ -452,42 +463,50 @@ function RepositionPopups()
     end
 end
 
-function BBG.SetPopupBranding(config)
+local function SetPopupBranding(owner, config)
+    local branding = lib.consumers[owner]
     for key, value in pairs(config or {}) do
         branding[key] = value
     end
     for _, popup in ipairs(pool) do
-        if popup.inUse then ApplyBranding(popup) end
+        if popup.inUse and popup.owner == owner then ApplyBranding(popup) end
     end
 end
 
-function BBG.IsPopupShown(key)
+local function IsPopupShown(owner, key)
     if not key then return nil end
     for _, popup in ipairs(shown) do
-        if popup.key == key then return popup end
+        if popup.owner == owner and popup.key == key then return popup end
     end
 end
 
-function BBG.HidePopup(key)
+local function HidePopup(owner, key)
     if not key then return end
     for i = #shown, 1, -1 do
-        if shown[i].key == key then shown[i]:Hide() end
+        if shown[i].owner == owner and shown[i].key == key then shown[i]:Hide() end
     end
 end
 
-function BBG.HideAllPopups()
+local function HideAllPopups(owner)
+    for i = #shown, 1, -1 do
+        if shown[i].owner == owner then shown[i]:Hide() end
+    end
+end
+
+function lib.HideEverything()
     for i = #shown, 1, -1 do
         shown[i]:Hide()
     end
 end
 
-function BBG.ShowPopup(config)
+local function ShowPopup(owner, config)
     if type(config) ~= "table" then return nil end
 
-    BBG.HidePopup(config.key)
+    HidePopup(owner, config.key)
 
     local popup = AcquirePopup()
     popup.inUse        = true
+    popup.owner        = owner
     popup.config       = config
     popup.data         = config.data
     popup.key          = config.key
@@ -516,6 +535,12 @@ function BBG.ShowPopup(config)
         popup.EditBox:SetText(edit.text or "")
     else
         popup.EditBox:SetText("")
+    end
+
+    popup.content = config.content
+    if popup.content then
+        popup.content:SetParent(popup)
+        popup.content:Show()
     end
 
     local ticking = popup.timeleft ~= nil or popup.lockRemaining ~= nil
@@ -564,8 +589,20 @@ function BBG.ShowPopup(config)
         if edit.highlight ~= false then popup.EditBox:HighlightText() end
     end
 
-    PlaySound(config.showSound or branding.showSound)
+    PlaySound(config.showSound or lib.consumers[owner].showSound)
 
     if config.OnShow then config.OnShow(popup, popup.data) end
     return popup
+end
+
+function lib.Embed(target)
+    target.SetPopupBranding = function(config) SetPopupBranding(target, config) end
+    target.IsPopupShown     = function(key) return IsPopupShown(target, key) end
+    target.HidePopup        = function(key) HidePopup(target, key) end
+    target.HideAllPopups    = function() HideAllPopups(target) end
+    target.ShowPopup        = function(config) return ShowPopup(target, config) end
+end
+
+for target in pairs(lib.consumers) do
+    lib.Embed(target)
 end

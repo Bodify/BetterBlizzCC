@@ -157,7 +157,7 @@ local function SetSchoolText(fontString, school)
     end
 end
 
-local function SetCooldown(cooldown, data)
+function LoC.SetCooldown(cooldown, data)
     if data and data.secret then
         local duration = C_LossOfControl.GetActiveLossOfControlDuration and C_LossOfControl.GetActiveLossOfControlDuration("player", data.index)
         if duration and cooldown.SetCooldownFromDurationObject then
@@ -170,6 +170,19 @@ local function SetCooldown(cooldown, data)
     else
         CooldownFrame_Clear(cooldown)
     end
+end
+
+function LoC.GetInterrupt()
+    local count = C_LossOfControl.GetActiveLossOfControlDataCount()
+    if not count or issecretvalue(count) then return end
+    local interrupt
+    for i = 1, count do
+        local data = ReadEntry(i)
+        if data and data.displayType ~= DISPLAY_TYPE_NONE and IsInterrupt(data) and (not interrupt or Expiration(data) > Expiration(interrupt)) then
+            interrupt = data
+        end
+    end
+    return interrupt
 end
 
 local function DisplayText(data)
@@ -506,7 +519,7 @@ local function ApplyCooldownSettings(cooldown, forceNumbers)
     local swipe = db.showCooldownOnLoC ~= false
     cooldown:SetDrawSwipe(swipe)
     cooldown:SetReverse(db.lossOfControlReverseSwipe and true or false)
-    if swipe then
+    if swipe and not db.lossOfControlHideEdge then
         if cooldown.bbLoCEdgeHidden then
             cooldown:SetEdgeColor(unpack(cooldown.bbLoCEdgeColor or { 1, 1, 1, 1 }))
             cooldown.bbLoCEdgeHidden = nil
@@ -556,6 +569,11 @@ local function ApplyLayout(frame)
         ApplyCooldownSettings(frame.bbLoCSecondary.Cooldown)
     end
     ApplyCooldownSettings(frame.Cooldown, frame.bbLoCNoTimer)
+    if db.lossOfControlRemoveRedTint then
+        frame.Cooldown:SetSwipeColor(0, 0, 0, 0.64)
+    else
+        frame.Cooldown:SetSwipeColor(0.17, 0, 0, 0.64)
+    end
 
     local sideways = position == "RIGHT" or position == "LEFT"
     if iconOnly or not sideways then
@@ -627,6 +645,7 @@ local function RestoreBlizzard(frame)
     RestoreCountdownStyle(frame.Cooldown)
     frame.Cooldown:SetDrawSwipe(true)
     frame.Cooldown:SetReverse(false)
+    frame.Cooldown:SetSwipeColor(0.17, 0, 0, 0.64)
     if frame.Cooldown.bbLoCEdgeHidden then
         frame.Cooldown:SetEdgeColor(unpack(frame.Cooldown.bbLoCEdgeColor or { 1, 1, 1, 1 }))
         frame.Cooldown.bbLoCEdgeHidden = nil
@@ -649,7 +668,7 @@ local function ShowSecondary(frame, data)
         return
     end
     secondary.Icon:SetTexture(data.iconTexture)
-    SetCooldown(secondary.Cooldown, data)
+    LoC.SetCooldown(secondary.Cooldown, data)
     SetSchoolText(secondary.SchoolText, IsInterrupt(data) and data.lockoutSchool)
     secondary:Show()
 end
@@ -676,7 +695,7 @@ local function ShowInterrupt(data)
     frame:SetScale(LossOfControlFrame:GetScale())
     frame.Icon:SetTexture(data.iconTexture)
     frame.AbilityName:SetText(DisplayText(data))
-    SetCooldown(frame.Cooldown, data)
+    LoC.SetCooldown(frame.Cooldown, data)
     SetSchoolText(GetSchoolText(frame), data.lockoutSchool)
     ApplyLayout(frame)
     frame:Show()
