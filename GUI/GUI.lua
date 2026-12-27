@@ -36,7 +36,7 @@ function CC.PanelTitle()
 end
 
 function CC.BuildBBGPanel()
-    BBG.SetPopupBranding({ title = CC.addonNameColor, icon = { atlas = "gmchat-icon-blizz", size = 16 } })
+    BBG.SetPopupBranding({ title = CC.logoAddonName })
 
     BBG.SetSliderHint({
         text = L["Gui.SliderHint"],
